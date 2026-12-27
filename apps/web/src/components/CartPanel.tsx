@@ -18,6 +18,7 @@ interface CartPanelProps {
   preview: OrderPreview | null;
   busy: boolean;
   onUpdateQty: (dishId: string, delta: number) => void;
+  onClearCart: () => void;
   onRefreshCart: () => void;
   onPreviewOrder: () => void;
   onPlaceOrder: (confirmHighValue: boolean) => void;
@@ -29,6 +30,7 @@ export function CartPanel({
   preview,
   busy,
   onUpdateQty,
+  onClearCart,
   onRefreshCart,
   onPreviewOrder,
   onPlaceOrder,
@@ -56,15 +58,29 @@ export function CartPanel({
             </span>
           )}
         </div>
-        <button
-          type="button"
-          onClick={onRefreshCart}
-          disabled={busy}
-          title="Sync cart with backend"
-          className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
-        >
-          <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />
-        </button>
+        <div className="flex items-center gap-1">
+          {!isEmpty && (
+            <button
+              type="button"
+              onClick={onClearCart}
+              disabled={busy}
+              title="Discard all items in cart"
+              className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-medium text-rose-600 hover:bg-rose-50 disabled:opacity-40"
+            >
+              <Trash2 className="h-3 w-3" />
+              Clear
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onRefreshCart}
+            disabled={busy}
+            title="Sync cart with backend"
+            className="rounded-lg p-1.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 disabled:opacity-40"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${busy ? "animate-spin" : ""}`} />
+          </button>
+        </div>
       </div>
 
       <div className="p-4 space-y-4">

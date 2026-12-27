@@ -13,13 +13,16 @@ import type {
   CartState,
   ChatMessage,
   DietLevel,
+  MenuDishOption,
   OrderPreview,
   ToolTraceStep,
   TrackedOrder,
   UserProfile,
 } from "../lib/types";
 import {
+  addToCartApi,
   cancelOrderApi,
+  clearCartApi,
   createEvalToken,
   getApiBaseUrl,
   placeOrderApi,
@@ -27,6 +30,7 @@ import {
   signOutApi,
   subscribeOrderStream,
   trackOrderApi,
+  updateCartQtyApi,
   updateProfile,
   viewCartApi,
 } from "../lib/api";
@@ -226,11 +230,29 @@ export default function GeniePage() {
     setAuthOpen(false);
   };
 
-  const handleUpdateQty = (dishId: string, delta: number) => {
+  const handleUpdateQty = async (dishId: string, delta: number) => {
+    const target = cart.items.find((i) => i.dishId === dishId);
+    if (!target) return;
+    const nextQty = Math.max(0, target.qty + delta);
+
+    setPreview(null);
+    if (token) {
+      setCartBusy(true);
+      try {
+        const updated = await updateCartQtyApi(token, dishId, nextQty);
+        setCart(updated);
+        return;
+      } catch {
+        // fall through to local update
+      } finally {
+        setCartBusy(false);
+      }
+    }
+
     setCart((prev) => {
       const items = prev.items
         .map((item) =>
-          item.dishId === dishId ? { ...item, qty: item.qty + delta } : item
+          item.dishId === dishId ? { ...item, qty: nextQty } : item
         )
         .filter((item) => item.qty > 0);
       const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
@@ -244,7 +266,47 @@ export default function GeniePage() {
         requiresHighValueAck: total > 2000,
       };
     });
+  };
+
+  const handleClearCart = async () => {
     setPreview(null);
+    if (token) {
+      setCartBusy(true);
+      try {
+        const cleared = await clearCartApi(token);
+        setCart(cleared);
+        return;
+      } catch {
+        // fallback below
+      } finally {
+        setCartBusy(false);
+      }
+    }
+    setCart(EMPTY_CART);
+  };
+
+  const handleAddDishFromMenu = async (dish: MenuDishOption) => {
+    if (!token) return;
+    setCartBusy(true);
+    setPreview(null);
+    try {
+      const res = await addToCartApi(token, dish.id, 1);
+      if (res.success && res.cart) {
+        setCart(res.cart);
+      } else if (!res.success && res.reason) {
+        setMessages((prev) => [
+          ...prev,
+          {
+            id: `guard_${Date.now()}`,
+            role: "assistant",
+            content: `Blocked adding ${dish.name}: ${res.reason}`,
+            createdAt: new Date().toISOString(),
+          },
+        ]);
+      }
+    } finally {
+      setCartBusy(false);
+    }
   };
 
   const handlePreviewOrder = async () => {
@@ -419,6 +481,14 @@ export default function GeniePage() {
           } else if (eventType === "cart") {
             setCart(payload as CartState);
             setPreview(null);
+          } else if (eventType === "menu") {
+            setMessages((prev) =>
+              prev.map((m) =>
+                m.id === assistantId
+                  ? { ...m, menuOptions: payload as ChatMessage["menuOptions"] }
+                  : m
+              )
+            );
           } else if (eventType === "preview") {
             setPreview(payload as OrderPreview);
           } else if (eventType === "order_placed") {
@@ -548,6 +618,32 @@ export default function GeniePage() {
                   <div className="whitespace-pre-wrap">
                     {msg.content || (streaming && msg.role === "assistant" ? "Thinking..." : "")}
                   </div>
+                  {msg.role === "assistant" && msg.menuOptions && msg.menuOptions.dishes.length > 0 && (
+                    <div className="mt-3 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                      {msg.menuOptions.dishes.map((dish) => (
+                        <div
+                          key={dish.id}
+                          className="flex items-center justify-between gap-2 rounded-xl border border-slate-200 bg-white px-3 py-2 text-xs shadow-sm"
+                        >
+                          <div className="min-w-0">
+                            <p className="truncate font-semibold text-slate-900">{dish.name}</p>
+                            <p className="text-[11px] text-slate-500">
+                              ₹{dish.price} · <span className="uppercase">{dish.diet}</span>
+                              {dish.spiceLevel ? ` · ${dish.spiceLevel}` : ""}
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => handleAddDishFromMenu(dish)}
+                            disabled={cartBusy || !token}
+                            className="shrink-0 rounded-lg bg-brand-600 px-2.5 py-1 text-[11px] font-semibold text-white hover:bg-brand-700 disabled:opacity-50"
+                          >
+                            + Add
+                          </button>
+                        </div>
+                      ))}
+                    </div>
+                  )}
                   {msg.role === "assistant" && msg.toolTrace && (
                     <ToolTrace steps={msg.toolTrace} />
                   )}
@@ -590,6 +686,7 @@ export default function GeniePage() {
             preview={preview}
             busy={cartBusy}
             onUpdateQty={handleUpdateQty}
+            onClearCart={handleClearCart}
             onRefreshCart={refreshCart}
             onPreviewOrder={handlePreviewOrder}
             onPlaceOrder={handlePlaceOrder}

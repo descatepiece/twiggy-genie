@@ -115,6 +115,54 @@ export async function viewCartApi(
   }
 }
 
+export async function addToCartApi(
+  token: string,
+  dishId: string,
+  qty = 1
+): Promise<{ success: boolean; reason?: string; cart?: CartState }> {
+  const res = await fetch(`${getApiBaseUrl()}/cart/add`, {
+    method: "POST",
+    headers: buildHeaders(token),
+    body: JSON.stringify({ dishId, qty }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || data.success === false) {
+    return { success: false, reason: data.reason || data.error || `HTTP ${res.status}` };
+  }
+  const cartRes = await fetch(`${getApiBaseUrl()}/cart`, {
+    headers: buildHeaders(token),
+  });
+  const cart = cartRes.ok ? ((await cartRes.json()) as CartState) : undefined;
+  return { success: true, cart };
+}
+
+export async function updateCartQtyApi(
+  token: string,
+  dishId: string,
+  qty: number
+): Promise<CartState> {
+  const res = await fetch(`${getApiBaseUrl()}/cart/update`, {
+    method: "POST",
+    headers: buildHeaders(token),
+    body: JSON.stringify({ dishId, qty }),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to update cart (${res.status})`);
+  }
+  return res.json() as Promise<CartState>;
+}
+
+export async function clearCartApi(token: string): Promise<CartState> {
+  const res = await fetch(`${getApiBaseUrl()}/cart`, {
+    method: "DELETE",
+    headers: buildHeaders(token),
+  });
+  if (!res.ok) {
+    throw new Error(`Failed to clear cart (${res.status})`);
+  }
+  return res.json() as Promise<CartState>;
+}
+
 export async function previewOrderApi(
   token: string,
   userId: number

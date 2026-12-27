@@ -238,6 +238,38 @@ export async function viewCart(userId: number): Promise<CartState> {
   return readCart(userId);
 }
 
+export async function updateCartItemQty(
+  userId: number,
+  dishId: string,
+  qty: number
+): Promise<CartState> {
+  const cart = await readCart(userId);
+  if (qty <= 0) {
+    cart.items = cart.items.filter((i) => i.dishId !== dishId);
+  } else {
+    const item = cart.items.find((i) => i.dishId === dishId);
+    if (item) item.qty = qty;
+  }
+
+  if (cart.items.length === 0) {
+    await clearCart(userId);
+    return emptyCart();
+  }
+
+  cart.subtotal = cart.items.reduce((sum, item) => sum + item.price * item.qty, 0);
+  cart.fees = 30;
+  cart.total = cart.subtotal + cart.fees;
+  cart.requiresHighValueAck = cart.total > 2000;
+  cart.allergenSummary = Array.from(new Set(cart.items.flatMap((i) => i.allergens ?? [])));
+  await writeCart(userId, cart);
+  return cart;
+}
+
+export async function clearUserCart(userId: number): Promise<CartState> {
+  await clearCart(userId);
+  return emptyCart();
+}
+
 export async function previewOrder(
   userId: number,
   cartTotal?: number,

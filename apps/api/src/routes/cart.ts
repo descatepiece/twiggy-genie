@@ -1,6 +1,13 @@
 import { Hono } from "hono";
+import { z } from "zod";
 import { type AppVariables, authMiddleware } from "../mcp/authMiddleware";
 import { addToCartSchema, handleAddToCart, handleViewCart } from "../mcp/tools";
+import { clearUserCart, updateCartItemQty } from "../services/commerce";
+
+const updateCartSchema = z.object({
+  dishId: z.string().min(1),
+  qty: z.number().int().min(0).max(50),
+});
 
 const router = new Hono<{ Variables: AppVariables }>();
 
@@ -25,6 +32,24 @@ router.post("/add", async (c) => {
     return c.json(result, 400);
   }
   return c.json(result);
+});
+
+router.post("/update", async (c) => {
+  const user = c.get("user");
+  const rawBody = await c.req.json().catch(() => null);
+  const parsed = updateCartSchema.safeParse(rawBody);
+  if (!parsed.success) {
+    return c.json({ error: "Invalid update cart payload", details: parsed.error.flatten() }, 400);
+  }
+
+  const cart = await updateCartItemQty(user.id, parsed.data.dishId, parsed.data.qty);
+  return c.json(cart);
+});
+
+router.delete("/", async (c) => {
+  const user = c.get("user");
+  const cart = await clearUserCart(user.id);
+  return c.json(cart);
 });
 
 router.get("/:userId/view", async (c) => {

@@ -97,6 +97,19 @@ export interface ToolTraceStep {
   error?: string;
 }
 
+export interface MenuDishOption {
+  id: string;
+  name: string;
+  price: number;
+  diet: string;
+  spiceLevel?: string;
+  allergens?: string[];
+  description?: string;
+  restaurantId: string;
+  restaurantName: string;
+  etaMins: number;
+}
+
 export interface ChatMessage {
   id: string;
   role: "user" | "assistant";
@@ -104,4 +117,10 @@ export interface ChatMessage {
   createdAt: string;
   toolTrace?: ToolTraceStep[];
   pendingPreview?: OrderPreview;
+  menuOptions?: {
+    restaurantId: string;
+    restaurantName: string;
+    etaMins: number;
+    dishes: MenuDishOption[];
+  };
 }

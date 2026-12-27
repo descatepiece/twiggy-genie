@@ -490,58 +490,36 @@ function extractQty(msg: string): number {
           .toLowerCase()
           .replace(/[₹,?!.]/g, " ")
           .split(/\s+/)
-          .filter((t) => t.length > 2 && !["under", "below", "with", "for", "veg", "nonveg", "jain"].includes(t));
+          .filter(
+            (t) =>
+              t.length > 2 &&
+              !["under", "below", "with", "for", "veg", "nonveg", "jain", "breakfast", "lunch", "dinner"].includes(t)
+          );
 
-        const bestDish =
-          safeDishes.find((d) =>
-            terms.some((t) => d.name.toLowerCase().includes(t))
-          ) ?? safeDishes[0];
+        const sortedDishes = [...safeDishes].sort((a, b) => {
+          const aMatch = terms.some((t) => a.name.toLowerCase().includes(t)) ? 1 : 0;
+          const bMatch = terms.some((t) => b.name.toLowerCase().includes(t)) ? 1 : 0;
+          return bMatch - aMatch;
+        });
 
-        if (bestDish) {
-          const qty = extractQty(message);
-          const addTraceId = `tr_${Date.now()}_add`;
-          const addArgs = { dish_id: bestDish.id, qty };
-          send("trace", {
-            id: addTraceId,
-            tool: "add_to_cart",
-            status: "running",
-            args: addArgs,
-          } satisfies ToolTraceStep);
-
-          const addRes = await runBackendTool(apiUrl, token, "add_to_cart", addArgs);
-          const addData = addRes.data as { success?: boolean; reason?: string; cartTotal?: number; etaMins?: number };
-
-          send("trace", {
-            id: addTraceId,
-            tool: "add_to_cart",
-            status: addRes.ok && addData?.success !== false ? "success" : "rejected",
-            latencyMs: addRes.latencyMs,
-            args: addArgs,
-            result: addRes.data,
-            error: addRes.error || (addData?.success === false ? addData.reason : undefined),
-          } satisfies ToolTraceStep);
-
-          if (addRes.ok && addData?.success) {
-            const cartRes = await runBackendTool(apiUrl, token, "view_cart", {});
-            if (cartRes.ok && cartRes.data) {
-              send("cart", cartRes.data);
-            }
-            const otherNames = openRestaurants
-              .slice(1, 4)
-              .map((r) => `${r.name} (${r.cuisine}, ★ ${r.rating})`)
-              .join(", ");
-            await streamText(
-              hinglish
-                ? `${topRest.name} se **${bestDish.name}** (₹${bestDish.price} × ${qty}) cart mein add kar diya hai (ETA ~${addData.etaMins ?? topRest.prepTimeMins} mins).\n\nOther options: ${otherNames || "none"}.\n\nOrder review karne ke liye **"preview"** ya **"order kar"** likho.`
-                : `Found ${openRestaurants.length} matching restaurants in ${searchArgs.city}! I added **${bestDish.name}** (₹${bestDish.price} × ${qty}) from **${topRest.name}** (★ ${topRest.rating}, ETA ~${addData.etaMins ?? topRest.prepTimeMins} mins) to your cart.\n\nOther matches: ${otherNames || "none"}.\n\nSay **"preview"** when you're ready to review and confirm your order.`
-            );
-          } else {
-            await streamText(
-              `I found **${topRest.name}** (${topRest.cuisine}), but couldn't add ${bestDish.name}: ${
-                addData?.reason || addRes.error || "guardrail blocked"
-              }.`
-            );
-          }
+        const topDishes = sortedDishes.slice(0, 6);
+        if (topDishes.length > 0) {
+          send("menu", {
+            restaurantId: topRest.id,
+            restaurantName: topRest.name,
+            etaMins: topRest.etaMins ?? topRest.prepTimeMins,
+            dishes: topDishes.map((d) => ({
+              ...d,
+              restaurantId: topRest.id,
+              restaurantName: topRest.name,
+              etaMins: topRest.etaMins ?? topRest.prepTimeMins,
+            })),
+          });
+          await streamText(
+            hinglish
+              ? `${searchArgs.city} mein **${topRest.name}** (${topRest.cuisine}, ★ ${topRest.rating}, ~${topRest.etaMins ?? topRest.prepTimeMins}m ETA) mila. Neeche se apni pasand ki dish **+ Add** karo, phir **Preview Order** par click karo.`
+              : `Found **${topRest.name}** (${topRest.cuisine}, ★ ${topRest.rating}, ~${topRest.etaMins ?? topRest.prepTimeMins} mins ETA) in ${searchArgs.city}. Select the dish(es) you want to add below, then click **Preview Order** in your cart.`
+          );
         } else {
           const summary = openRestaurants
             .slice(0, 5)
