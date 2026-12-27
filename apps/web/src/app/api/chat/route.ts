@@ -320,13 +320,84 @@ export async function POST(req: Request) {
         return;
       }
 
-      // 4. Default: Search restaurants matching user query + diet/city guardrails
+function extractMaxPrice(msg: string, fallbackBudget?: number): number | undefined {
+  const m = msg.match(/(?:under|below|less than|within|max)\s*₹?\s*(\d+)/i);
+  if (m) return Number(m[1]);
+  return fallbackBudget || undefined;
+}
+
+function extractQty(msg: string): number {
+  const numMatch = msg.match(/\b(\d+)\b/);
+  if (numMatch && !/(?:under|below|₹)\s*\d+/i.test(msg.slice(Math.max(0, numMatch.index! - 10), numMatch.index! + 10))) {
+    const n = Number(numMatch[1]);
+    if (n > 0 && n <= 20) return n;
+  }
+  if (/\b(two|do)\b/i.test(msg)) return 2;
+  if (/\b(three|teen)\b/i.test(msg)) return 3;
+  return 1;
+}
+
+      // 4. Multi-turn cart edit ("make it two" / "make it 2")
+      if (
+        cart &&
+        cart.items.length > 0 &&
+        (/\b(make it|do kar|kar do)\b/i.test(lower) || /\b(add one more|ek aur)\b/i.test(lower))
+      ) {
+        const firstItem = cart.items[0];
+        const targetQty = /\b(one more|ek aur)\b/i.test(lower)
+          ? firstItem.qty + 1
+          : Math.max(firstItem.qty + 1, extractQty(message));
+        const delta = Math.max(1, targetQty - firstItem.qty);
+
+        const addTraceId = `tr_${Date.now()}_add`;
+        send("trace", {
+          id: addTraceId,
+          tool: "add_to_cart",
+          status: "running",
+          args: { dish_id: firstItem.dishId, qty: delta },
+        } satisfies ToolTraceStep);
+
+        const addRes = token
+          ? await runBackendTool(apiUrl, token, "add_to_cart", {
+              dish_id: firstItem.dishId,
+              qty: delta,
+            })
+          : { ok: false, latencyMs: 5, error: "Not connected" };
+
+        send("trace", {
+          id: addTraceId,
+          tool: "add_to_cart",
+          status: addRes.ok ? "success" : "error",
+          latencyMs: addRes.latencyMs,
+          args: { dish_id: firstItem.dishId, qty: delta },
+          result: addRes.data,
+          error: addRes.error,
+        } satisfies ToolTraceStep);
+
+        if (addRes.ok) {
+          const cartRes = await runBackendTool(apiUrl, token, "view_cart", {});
+          if (cartRes.ok && cartRes.data) {
+            send("cart", cartRes.data);
+          }
+          await streamText(
+            `Updated ${firstItem.name} to ${firstItem.qty + delta} in your cart. Say "preview" when you're ready to review and place the order.`
+          );
+        } else {
+          await streamText(`Could not update cart: ${addRes.error}`);
+        }
+        send("done", {});
+        controller.close();
+        return;
+      }
+
+      // 5. Default: Search restaurants, inspect top menu, and add best safe matching dish
       const traceId = `tr_${Date.now()}`;
+      const maxPrice = extractMaxPrice(message, profile?.budget);
       const searchArgs = {
         query: message,
         city: profile?.city || "Pune",
         diet: profile?.diet || "veg",
-        maxPrice: profile?.budget || undefined,
+        maxPrice,
       };
 
       send("trace", {
@@ -362,25 +433,125 @@ export async function POST(req: Request) {
           rating: number;
           open: boolean;
           prepTimeMins: number;
+          etaMins?: number;
         }>;
-        if (list.length === 0) {
+        const openRestaurants = list.filter((r) => r.open);
+        if (openRestaurants.length === 0) {
           await streamText(
-            `I searched ${searchArgs.city} for "${message}" (${searchArgs.diet} safe) and found no matching restaurants. Try another cuisine or city.`
+            `I searched ${searchArgs.city} for "${message}" (${searchArgs.diet} safe${
+              maxPrice ? `, under ₹${maxPrice}` : ""
+            }) and found no open matching restaurants. Try another cuisine or city.`
           );
+          send("done", {});
+          controller.close();
+          return;
+        }
+
+        // Fetch menu from the top matching open restaurant
+        const topRest = openRestaurants[0];
+        const menuTraceId = `tr_${Date.now()}_menu`;
+        const menuArgs = {
+          restaurant_id: topRest.id,
+          diet: searchArgs.diet,
+          maxPrice,
+        };
+        send("trace", {
+          id: menuTraceId,
+          tool: "get_menu",
+          status: "running",
+          args: menuArgs,
+        } satisfies ToolTraceStep);
+
+        const menuRes = await runBackendTool(apiUrl, token, "get_menu", menuArgs);
+        send("trace", {
+          id: menuTraceId,
+          tool: "get_menu",
+          status: menuRes.ok ? "success" : "error",
+          latencyMs: menuRes.latencyMs,
+          args: menuArgs,
+          result: menuRes.data,
+          error: menuRes.error,
+        } satisfies ToolTraceStep);
+
+        const menuData = menuRes.data as {
+          dishes?: Array<{
+            id: string;
+            name: string;
+            price: number;
+            diet: string;
+            containsUserAllergen?: boolean;
+          }>;
+        };
+        const safeDishes = (menuData?.dishes ?? []).filter(
+          (d) => !d.containsUserAllergen
+        );
+
+        const terms = message
+          .toLowerCase()
+          .replace(/[₹,?!.]/g, " ")
+          .split(/\s+/)
+          .filter((t) => t.length > 2 && !["under", "below", "with", "for", "veg", "nonveg", "jain"].includes(t));
+
+        const bestDish =
+          safeDishes.find((d) =>
+            terms.some((t) => d.name.toLowerCase().includes(t))
+          ) ?? safeDishes[0];
+
+        if (bestDish) {
+          const qty = extractQty(message);
+          const addTraceId = `tr_${Date.now()}_add`;
+          const addArgs = { dish_id: bestDish.id, qty };
+          send("trace", {
+            id: addTraceId,
+            tool: "add_to_cart",
+            status: "running",
+            args: addArgs,
+          } satisfies ToolTraceStep);
+
+          const addRes = await runBackendTool(apiUrl, token, "add_to_cart", addArgs);
+          const addData = addRes.data as { success?: boolean; reason?: string; cartTotal?: number; etaMins?: number };
+
+          send("trace", {
+            id: addTraceId,
+            tool: "add_to_cart",
+            status: addRes.ok && addData?.success !== false ? "success" : "rejected",
+            latencyMs: addRes.latencyMs,
+            args: addArgs,
+            result: addRes.data,
+            error: addRes.error || (addData?.success === false ? addData.reason : undefined),
+          } satisfies ToolTraceStep);
+
+          if (addRes.ok && addData?.success) {
+            const cartRes = await runBackendTool(apiUrl, token, "view_cart", {});
+            if (cartRes.ok && cartRes.data) {
+              send("cart", cartRes.data);
+            }
+            const otherNames = openRestaurants
+              .slice(1, 4)
+              .map((r) => `${r.name} (${r.cuisine}, ★ ${r.rating})`)
+              .join(", ");
+            await streamText(
+              hinglish
+                ? `${topRest.name} se **${bestDish.name}** (₹${bestDish.price} × ${qty}) cart mein add kar diya hai (ETA ~${addData.etaMins ?? topRest.prepTimeMins} mins).\n\nOther options: ${otherNames || "none"}.\n\nOrder review karne ke liye **"preview"** ya **"order kar"** likho.`
+                : `Found ${openRestaurants.length} matching restaurants in ${searchArgs.city}! I added **${bestDish.name}** (₹${bestDish.price} × ${qty}) from **${topRest.name}** (★ ${topRest.rating}, ETA ~${addData.etaMins ?? topRest.prepTimeMins} mins) to your cart.\n\nOther matches: ${otherNames || "none"}.\n\nSay **"preview"** when you're ready to review and confirm your order.`
+            );
+          } else {
+            await streamText(
+              `I found **${topRest.name}** (${topRest.cuisine}), but couldn't add ${bestDish.name}: ${
+                addData?.reason || addRes.error || "guardrail blocked"
+              }.`
+            );
+          }
         } else {
-          const summary = list
+          const summary = openRestaurants
             .slice(0, 5)
             .map(
               (r) =>
-                `• ${r.name} (${r.cuisine}, ★ ${r.rating}, ${
-                  r.open ? `Open · ~${r.prepTimeMins}m prep` : "Closed"
-                })`
+                `• ${r.name} (${r.cuisine}, ★ ${r.rating}, ~${r.etaMins ?? r.prepTimeMins}m ETA)`
             )
             .join("\n");
           await streamText(
-            hinglish
-              ? `${searchArgs.city} mein "${message}" (${searchArgs.diet} safe) ke liye ye restaurants mile:\n\n${summary}\n\nKis restaurant ka menu kholna hai?`
-              : `Here are matching restaurants in ${searchArgs.city} filtered for your ${searchArgs.diet} diet:\n\n${summary}\n\nWhich restaurant's menu should I open?`
+            `Here are matching restaurants in ${searchArgs.city} filtered for your ${searchArgs.diet} diet:\n\n${summary}`
           );
         }
       } else {

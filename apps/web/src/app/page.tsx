@@ -416,6 +416,9 @@ export default function GeniePage() {
                 return { ...m, toolTrace: nextTrace };
               })
             );
+          } else if (eventType === "cart") {
+            setCart(payload as CartState);
+            setPreview(null);
           } else if (eventType === "preview") {
             setPreview(payload as OrderPreview);
           } else if (eventType === "order_placed") {

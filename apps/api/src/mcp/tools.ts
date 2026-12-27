@@ -70,6 +70,59 @@ export type OrderIdInput = z.infer<typeof orderIdSchema>;
 const DEFAULT_USER_LAT = 18.51;
 const DEFAULT_USER_LON = 73.85;
 
+const SEARCH_STOP_WORDS = new Set([
+  "a",
+  "an",
+  "the",
+  "for",
+  "with",
+  "without",
+  "no",
+  "in",
+  "of",
+  "to",
+  "under",
+  "below",
+  "less",
+  "than",
+  "within",
+  "around",
+  "please",
+  "want",
+  "order",
+  "get",
+  "me",
+  "give",
+  "i",
+  "am",
+  "food",
+  "meal",
+  "breakfast",
+  "lunch",
+  "dinner",
+  "something",
+  "nice",
+  "light",
+  "rs",
+  "inr",
+  "minutes",
+  "mins",
+  "min",
+  "veg",
+  "vegetarian",
+  "nonveg",
+  "jain",
+  "eggetarian",
+]);
+
+function extractSearchTerms(query: string): string[] {
+  return query
+    .toLowerCase()
+    .replace(/[₹,?!.]/g, " ")
+    .split(/\s+/)
+    .filter((t) => t.length > 1 && !/^\d+$/.test(t) && !SEARCH_STOP_WORDS.has(t));
+}
+
 // --- 1. search_restaurants ---
 export async function handleSearchRestaurants(
   rawArgs: RestaurantSearchInput,
@@ -77,13 +130,14 @@ export async function handleSearchRestaurants(
 ) {
   const args = restaurantSearchSchema.parse(rawArgs ?? {});
   const safeQuery = args.query ? sanitizeUntrustedText(args.query).toLowerCase() : undefined;
+  const queryTerms = safeQuery ? extractSearchTerms(safeQuery) : [];
   const effectiveCity = args.city ?? user?.city;
   const effectiveDiet = args.diet ?? user?.diet;
   const effectiveMaxEta = args.maxEta ?? args.maxEtaMins;
 
   const restaurants = await listCatalogRestaurants();
 
-  const filtered = restaurants
+  const scored = restaurants
     .map((r) => {
       const etaMins = computeEtaMins(
         DEFAULT_USER_LAT,
@@ -92,9 +146,21 @@ export async function handleSearchRestaurants(
         r.location?.lon ?? 73.86,
         r.prepTimeMins
       );
-      return { restaurant: r, etaMins };
+      const haystack = `${r.name} ${r.cuisine} ${r.description ?? ""} ${r.dishes
+        .map((d) => d.name)
+        .join(" ")}`.toLowerCase();
+
+      let matchScore = 0;
+      if (queryTerms.length > 0) {
+        if (safeQuery && haystack.includes(safeQuery)) {
+          matchScore = queryTerms.length + 1;
+        } else {
+          matchScore = queryTerms.filter((t) => haystack.includes(t)).length;
+        }
+      }
+      return { restaurant: r, etaMins, matchScore };
     })
-    .filter(({ restaurant: r, etaMins }) => {
+    .filter(({ restaurant: r, etaMins, matchScore }) => {
       if (effectiveCity && r.city.toLowerCase() !== effectiveCity.toLowerCase()) {
         return false;
       }
@@ -120,16 +186,18 @@ export async function handleSearchRestaurants(
         const hasAffordableDish = r.dishes.some((d) => d.price <= args.maxPrice!);
         if (!hasAffordableDish) return false;
       }
-      if (safeQuery) {
-        const haystack = `${r.name} ${r.cuisine} ${r.description ?? ""} ${r.dishes
-          .map((d) => d.name)
-          .join(" ")}`.toLowerCase();
-        if (!haystack.includes(safeQuery)) return false;
+      if (queryTerms.length > 0 && matchScore === 0) {
+        return false;
       }
       return true;
+    })
+    .sort((a, b) => {
+      if (a.restaurant.open !== b.restaurant.open) return a.restaurant.open ? -1 : 1;
+      if (b.matchScore !== a.matchScore) return b.matchScore - a.matchScore;
+      return b.restaurant.rating - a.restaurant.rating;
     });
 
-  return filtered.map(({ restaurant: r, etaMins }) => ({
+  return scored.map(({ restaurant: r, etaMins }) => ({
     id: r.id,
     name: sanitizeUntrustedText(r.name),
     city: r.city,
