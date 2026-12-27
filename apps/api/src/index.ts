@@ -15,12 +15,16 @@ import { startSimulator } from "./services/simulator";
 
 const app = new Hono();
 
+const envOrigins = [process.env.ALLOWED_ORIGINS, process.env.FRONTEND_URL]
+  .filter(Boolean)
+  .flatMap((value) => value!.split(","))
+  .map((u) => u.trim().replace(/\/$/, ""))
+  .filter(Boolean);
+
 const allowedOrigins = new Set([
   "http://localhost:3000",
   "http://127.0.0.1:3000",
-  ...(process.env.FRONTEND_URL
-    ? process.env.FRONTEND_URL.split(",").map((u) => u.trim().replace(/\/$/, ""))
-    : []),
+  ...envOrigins,
 ]);
 
 // Middleware
