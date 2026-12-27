@@ -11,6 +11,7 @@ import profileRoutes from "./routes/profile";
 import authRoutes from "./routes/auth";
 import cartRoutes from "./routes/cart";
 import ordersRoutes from "./routes/orders";
+import { ensureSchema } from "./db";
 import { startSimulator } from "./services/simulator";
 
 const app = new Hono();
@@ -89,6 +90,9 @@ app.onError((err, c) => {
 const port = Number(process.env.PORT || 3001);
 
 if (process.env.NODE_ENV !== "test") {
+  void ensureSchema().catch((err) => {
+    console.error("[db] Schema bootstrap failed:", (err as Error).message);
+  });
   startSimulator();
   serve({ fetch: app.fetch, port }, (info) => {
     console.log(`[api] Twiggy Genie API listening on http://localhost:${info.port}`);

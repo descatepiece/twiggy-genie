@@ -1,6 +1,12 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
-import {
+
+process.env.NODE_ENV = "test";
+// Keep unit/integration tests deterministic and isolated from live DB/Redis
+delete process.env.DATABASE_URL;
+delete process.env.REDIS_URL;
+
+const {
   checkAllergens,
   checkDiet,
   checkHighValueAck,
@@ -8,19 +14,16 @@ import {
   computeEtaMins,
   sanitizeUntrustedText,
   validateAddToCart,
-} from "../services/guardrails";
-import { addToCart, placeOrder, previewOrder } from "../services/commerce";
-import { parseCsv } from "../db/seed";
-import { findCatalogDish, findCatalogRestaurant } from "../mcp/catalog";
-import {
+} = await import("../services/guardrails");
+const { addToCart, placeOrder, previewOrder } = await import("../services/commerce");
+const { parseCsv } = await import("../db/seed");
+const { findCatalogDish, findCatalogRestaurant } = await import("../mcp/catalog");
+const {
   mapDatasetDiet,
   mapDatasetSpiceLevel,
   normalizeAllergen,
-  type Dish,
-  type Restaurant,
-} from "../../../../packages/shared/index";
-
-process.env.NODE_ENV = "test";
+} = await import("../../../../packages/shared/index");
+import type { Dish, Restaurant } from "../../../../packages/shared/index";
 
 describe("Guardrails & Two-Phase Commit", () => {
   it("normalizes allergens (peanut/groundnut -> peanuts, milk -> dairy, eggs -> egg) and blocks allergen traps", () => {

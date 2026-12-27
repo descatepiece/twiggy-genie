@@ -2,7 +2,7 @@ import crypto from "node:crypto";
 import { Hono } from "hono";
 import { z } from "zod";
 import { dietLevel, normalizeAllergen } from "../../../../packages/shared/index";
-import { db, hasDatabase } from "../db";
+import { db, ensureSchema, hasDatabase } from "../db";
 import * as schema from "../db/schema";
 import {
   createInMemoryUser,
@@ -37,6 +37,7 @@ router.post("/token", async (c) => {
   const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000);
 
   if (hasDatabase) {
+    await ensureSchema();
     const [createdUser] = await db
       .insert(schema.users)
       .values({

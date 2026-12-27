@@ -4,7 +4,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { sql } from "drizzle-orm";
 import { MongoClient } from "mongodb";
-import { db, hasDatabase, hasMongo, closePool } from "./index";
+import { db, ensureSchema, hasDatabase, hasMongo, closePool } from "./index";
 import * as schema from "./schema";
 import { mapDatasetDiet, mapDatasetSpiceLevel } from "../../../../packages/shared/index";
 
@@ -295,6 +295,7 @@ export async function seedDatabase(): Promise<{
 
   let postgresSeeded = false;
   if (hasDatabase) {
+    await ensureSchema();
     const restBatchSize = 100;
     for (let i = 0; i < normalizedRestaurants.length; i += restBatchSize) {
       const batch = normalizedRestaurants.slice(i, i + restBatchSize);
