@@ -47,3 +47,9 @@ desktop.ini
 # Raw downloaded dataset archive (canonical dataset lives in /data)
 1797832421911-twiggy_genie_v1/
 .neon
+
+# Internal planning / scratch docs (not needed in public repo)
+prd.md
+trd.md
+WALKTHROUGH_NOTES.md
+api/
