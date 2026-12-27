@@ -26,10 +26,15 @@ import {
 } from "./catalog";
 
 // --- Additional Zod Schemas for the 8 MCP Tools ---
-export const addToCartSchema = z.object({
-  dishId: z.string().min(1),
-  qty: z.number().int().positive().max(50).default(1),
-});
+export const addToCartSchema = z
+  .object({
+    dish_id: z.string().min(1).optional(),
+    dishId: z.string().min(1).optional(),
+    qty: z.number().int().positive().max(50).default(1),
+  })
+  .refine((v) => Boolean(v.dish_id || v.dishId), {
+    message: "dish_id is required",
+  });
 export type AddToCartInput = z.infer<typeof addToCartSchema>;
 
 export const viewCartSchema = z.object({});
@@ -52,9 +57,14 @@ export const placeOrderSchema = z
   });
 export type PlaceOrderInput = z.infer<typeof placeOrderSchema>;
 
-export const orderIdSchema = z.object({
-  orderId: z.string().min(1),
-});
+export const orderIdSchema = z
+  .object({
+    order_id: z.string().min(1).optional(),
+    orderId: z.string().min(1).optional(),
+  })
+  .refine((v) => Boolean(v.order_id || v.orderId), {
+    message: "order_id is required",
+  });
 export type OrderIdInput = z.infer<typeof orderIdSchema>;
 
 const DEFAULT_USER_LAT = 18.51;
@@ -69,6 +79,7 @@ export async function handleSearchRestaurants(
   const safeQuery = args.query ? sanitizeUntrustedText(args.query).toLowerCase() : undefined;
   const effectiveCity = args.city ?? user?.city;
   const effectiveDiet = args.diet ?? user?.diet;
+  const effectiveMaxEta = args.maxEta ?? args.maxEtaMins;
 
   const restaurants = await listCatalogRestaurants();
 
@@ -93,7 +104,7 @@ export async function handleSearchRestaurants(
       if (args.minRating !== undefined && r.rating < args.minRating) {
         return false;
       }
-      if (args.maxEtaMins !== undefined && etaMins > args.maxEtaMins) {
+      if (effectiveMaxEta !== undefined && etaMins > effectiveMaxEta) {
         return false;
       }
       if (effectiveDiet) {
@@ -135,9 +146,10 @@ export async function handleSearchRestaurants(
 // --- 2. get_menu ---
 export async function handleGetMenu(rawArgs: MenuGetInput, user?: AuthUser) {
   const args = menuGetSchema.parse(rawArgs);
-  const restaurant = await findCatalogRestaurant(args.restaurantId);
+  const restaurantId = (args.restaurant_id ?? args.restaurantId)!;
+  const restaurant = await findCatalogRestaurant(restaurantId);
   if (!restaurant) {
-    throw new Error(`Restaurant not found: ${args.restaurantId}`);
+    throw new Error(`Restaurant not found: ${restaurantId}`);
   }
 
   const effectiveDiet = args.diet ?? user?.diet;
@@ -197,18 +209,19 @@ export async function handleGetMenu(rawArgs: MenuGetInput, user?: AuthUser) {
 // --- 3. add_to_cart ---
 export async function handleAddToCart(rawArgs: AddToCartInput, user?: AuthUser) {
   const args = addToCartSchema.parse(rawArgs);
+  const dishId = (args.dish_id ?? args.dishId)!;
   const userId = user?.id ?? 0;
   const userDiet: DietLevel = user?.diet ?? "veg";
   const userAllergens = (user?.allergens ?? []).map(normalizeAllergen);
 
-  const found = await findCatalogDish(args.dishId);
+  const found = await findCatalogDish(dishId);
   if (!found) {
     return {
       success: false,
       cartTotal: 0,
       etaMins: 0,
       requiresHighValueAck: false,
-      reason: `Dish not found: ${args.dishId}`,
+      reason: `Dish not found: ${dishId}`,
     };
   }
 
@@ -307,15 +320,17 @@ export async function handlePlaceOrder(rawArgs: PlaceOrderInput, user?: AuthUser
 // --- 7. track_order ---
 export async function handleTrackOrder(rawArgs: OrderIdInput, user?: AuthUser) {
   const args = orderIdSchema.parse(rawArgs);
+  const orderId = (args.order_id ?? args.orderId)!;
   const userId = user?.id ?? 0;
-  return trackOrder(args.orderId, userId);
+  return trackOrder(orderId, userId);
 }
 
 // --- 8. cancel_order ---
 export async function handleCancelOrder(rawArgs: OrderIdInput, user?: AuthUser) {
   const args = orderIdSchema.parse(rawArgs);
+  const orderId = (args.order_id ?? args.orderId)!;
   const userId = user?.id ?? 0;
-  return cancelOrder(args.orderId, userId);
+  return cancelOrder(orderId, userId);
 }
 
 // Export all 8 MCP tools

@@ -7,12 +7,9 @@ import { z } from "zod";
 import {
   type AuthUser,
   dietLevel,
-  menuGetSchema,
-  restaurantSearchSchema,
 } from "../../../../packages/shared/index";
 import { type AppVariables, authMiddleware } from "./authMiddleware";
 import {
-  addToCartSchema,
   handleAddToCart,
   handleCancelOrder,
   handleGetMenu,
@@ -22,7 +19,6 @@ import {
   handleTrackOrder,
   handleViewCart,
   mcpTools,
-  orderIdSchema,
   previewOrderSchema,
 } from "./tools";
 
@@ -34,8 +30,17 @@ export function createMcpServer(user?: AuthUser) {
 
   server.tool(
     "search_restaurants",
-    "Search restaurants by query, cuisine, city, diet, price, rating, or max ETA.",
-    restaurantSearchSchema.shape,
+    "Search restaurants by query, cuisine, city, diet, price, rating, or maxEta.",
+    {
+      query: z.string().optional(),
+      cuisine: z.string().optional(),
+      city: z.string().optional(),
+      diet: dietLevel.optional(),
+      maxPrice: z.number().int().optional(),
+      minRating: z.number().min(0).max(5).optional(),
+      maxEta: z.number().int().positive().optional(),
+      maxEtaMins: z.number().int().positive().optional(),
+    },
     async (args) => {
       const result = await handleSearchRestaurants(args, user);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
@@ -45,7 +50,13 @@ export function createMcpServer(user?: AuthUser) {
   server.tool(
     "get_menu",
     "Get sanitized menu dishes for a restaurant with optional diet, price, and spice filters.",
-    menuGetSchema.shape,
+    {
+      restaurant_id: z.string().min(1).optional(),
+      restaurantId: z.string().min(1).optional(),
+      diet: dietLevel.optional(),
+      maxPrice: z.number().int().optional(),
+      spiceLevel: z.string().optional(),
+    },
     async (args) => {
       const result = await handleGetMenu(args, user);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
@@ -55,7 +66,11 @@ export function createMcpServer(user?: AuthUser) {
   server.tool(
     "add_to_cart",
     "Add a dish to the user's cart after enforcing diet, allergen, and restaurant-open guardrails.",
-    addToCartSchema.shape,
+    {
+      dish_id: z.string().min(1).optional(),
+      dishId: z.string().min(1).optional(),
+      qty: z.number().int().positive().max(50).default(1),
+    },
     async (args) => {
       const result = await handleAddToCart(args, user);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
@@ -86,11 +101,11 @@ export function createMcpServer(user?: AuthUser) {
     "place_order",
     "Place an order using a valid confirmation_id (and confirm_high_value: true / confirmHighValue: true if total > ₹2,000).",
     {
-      confirmation_id: z.string().min(1),
+      confirmation_id: z.string().min(1).optional(),
+      confirmationId: z.string().min(1).optional(),
       confirm_high_value: z.boolean().optional(),
       confirmHighValue: z.boolean().optional(),
       address: z.string().optional(),
-      diet: dietLevel.optional(),
     },
     async (args) => {
       const result = await handlePlaceOrder(args, user);
@@ -101,7 +116,10 @@ export function createMcpServer(user?: AuthUser) {
   server.tool(
     "track_order",
     "Track the current lifecycle status of an order.",
-    orderIdSchema.shape,
+    {
+      order_id: z.string().min(1).optional(),
+      orderId: z.string().min(1).optional(),
+    },
     async (args) => {
       const result = await handleTrackOrder(args, user);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };
@@ -111,7 +129,10 @@ export function createMcpServer(user?: AuthUser) {
   server.tool(
     "cancel_order",
     "Cancel an order if it is in PLACED or ACCEPTED state.",
-    orderIdSchema.shape,
+    {
+      order_id: z.string().min(1).optional(),
+      orderId: z.string().min(1).optional(),
+    },
     async (args) => {
       const result = await handleCancelOrder(args, user);
       return { content: [{ type: "text", text: JSON.stringify(result) }] };

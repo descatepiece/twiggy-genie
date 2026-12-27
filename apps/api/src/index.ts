@@ -15,13 +15,29 @@ import { startSimulator } from "./services/simulator";
 
 const app = new Hono();
 
+const allowedOrigins = new Set([
+  "http://localhost:3000",
+  "http://127.0.0.1:3000",
+  ...(process.env.FRONTEND_URL
+    ? process.env.FRONTEND_URL.split(",").map((u) => u.trim().replace(/\/$/, ""))
+    : []),
+]);
+
 // Middleware
 app.use("*", logger());
 app.use(
   "*",
   cors({
-    origin: ["http://localhost:3000", "http://127.0.0.1:3000"],
+    origin: (origin) => {
+      if (!origin) return "*";
+      if (allowedOrigins.has(origin) || origin.endsWith(".vercel.app")) {
+        return origin;
+      }
+      return undefined;
+    },
     credentials: true,
+    allowHeaders: ["Content-Type", "Authorization", "Accept", "Mcp-Session-Id"],
+    allowMethods: ["GET", "POST", "PUT", "DELETE", "OPTIONS"],
   })
 );
 

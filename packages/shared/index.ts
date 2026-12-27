@@ -105,17 +105,23 @@ export const restaurantSearchSchema = z.object({
   diet: dietLevel.optional(),
   maxPrice: z.number().int().optional(),
   minRating: z.number().min(0).max(5).optional(),
+  maxEta: z.number().int().positive().optional(),
   maxEtaMins: z.number().int().positive().optional(),
 });
 
 export type RestaurantSearchInput = z.infer<typeof restaurantSearchSchema>;
 
-export const menuGetSchema = z.object({
-  restaurantId: z.string(),
-  diet: dietLevel.optional(),
-  maxPrice: z.number().int().optional(),
-  spiceLevel: z.string().optional(),
-});
+export const menuGetSchema = z
+  .object({
+    restaurant_id: z.string().min(1).optional(),
+    restaurantId: z.string().min(1).optional(),
+    diet: dietLevel.optional(),
+    maxPrice: z.number().int().optional(),
+    spiceLevel: z.string().optional(),
+  })
+  .refine((v) => Boolean(v.restaurant_id || v.restaurantId), {
+    message: "restaurant_id is required",
+  });
 
 export type MenuGetInput = z.infer<typeof menuGetSchema>;
 
