@@ -1,0 +1,49 @@
+# Dependencies
+node_modules/
+.pnp/
+.pnp.js
+
+# Build & TypeScript outputs
+dist/
+build/
+out/
+.next/
+*.tsbuildinfo
+next-env.d.ts
+
+# Environment & Secrets (NEVER commit real env files)
+.env
+.env.*
+!.env.example
+!.env.*.example
+
+# Logs & runtime artifacts
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# Testing & coverage
+coverage/
+.nyc_output/
+
+# OS & Editor files
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+*.swo
+
+# Local caches
+.cache/
+.turbo/
+.eslintcache
+
+# Raw downloaded dataset archive (canonical dataset lives in /data)
+1797832421911-twiggy_genie_v1/
+.neon
